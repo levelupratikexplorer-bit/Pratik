@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Secure Smart Notebook</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; margin: 0; background: #0b0e12; color: #e2e8f0; }
+    header { padding: 16px; background: #111827; display: flex; justify-content: space-between; align-items: center; }
+    main { display: grid; grid-template-columns: 320px 1fr; height: calc(100vh - 64px); }
+    aside { border-right: 1px solid #1f2937; padding: 12px; overflow: auto; }
+    section { padding: 12px; display: grid; grid-template-rows: auto 1fr; }
+    input, textarea, button { background: #111827; color: #e5e7eb; border: 1px solid #374151; border-radius: 6px; padding: 8px; }
+    textarea { width: 100%; height: 60vh; }
+    .note-item { padding: 8px; border: 1px solid #1f2937; border-radius: 6px; margin-bottom: 8px; cursor: pointer; }
+    .note-item:hover { background: #0f172a; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .row > * { flex: 1; }
+    .btn { cursor: pointer; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>Secure Smart Notebook</div>
+    <div class="row" style="max-width: 600px;">
+      <input id="password" type="password" placeholder="Password" />
+      <button id="btnLogin" class="btn">Login</button>
+      <button id="btnSetup" class="btn">Setup</button>
+      <button id="btnCheck" class="btn">Check</button>
+    </div>
+  </header>
+  <main>
+    <aside>
+      <div class="row">
+        <input id="search" placeholder="Search notes" />
+        <button id="btnRefresh" class="btn">Refresh</button>
+      </div>
+      <div id="notes"></div>
+    </aside>
+    <section>
+      <div class="row">
+        <input id="title" placeholder="Title" />
+        <input id="tags" placeholder="#tags" />
+        <button id="btnNew" class="btn">New</button>
+        <button id="btnSave" class="btn">Save</button>
+        <button id="btnDelete" class="btn" style="background:#7f1d1d;">Delete</button>
+      </div>
+      <textarea id="content" placeholder="Write here..."></textarea>
+    </section>
+  </main>
+  <script>
+    const $ = sel => document.querySelector(sel);
+    let currentId = null;
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, ...opts });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    }
+
+    async function login() {
+      const password = $('#password').value;
+      try { await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ password }) }); alert('Logged in'); loadNotes(); } catch (e) { alert('Login failed'); }
+    }
+    async function setup() {
+      const password = $('#password').value;
+      try { await api('/api/auth/setup', { method: 'POST', body: JSON.stringify({ password }) }); alert('Setup complete'); } catch (e) { alert('Setup failed'); }
+    }
+    async function check() {
+      try { await api('/api/auth/check'); alert('Session ok'); } catch { alert('Not logged in'); }
+    }
+
+    async function loadNotes() {
+      try {
+        const { notes } = await api('/api/notes');
+        const q = $('#search').value.toLowerCase();
+        const filtered = notes.filter(n => (n.Title||'').toLowerCase().includes(q) || (n.Tags||'').toLowerCase().includes(q));
+        $('#notes').innerHTML = filtered.map(n => `<div class="note-item" data-id="${n.ID}"><div><strong>${n.Title||''}</strong></div><div style="font-size:12px;color:#94a3b8;">${n.Tags||''}</div></div>`).join('');
+        [...document.querySelectorAll('.note-item')].forEach(el => el.onclick = () => openNote(el.getAttribute('data-id')));
+      } catch (e) { $('#notes').innerHTML = '<div>Not authorized</div>'; }
+    }
+
+    async function openNote(id) {
+      try {
+        const { meta, content } = await api(`/api/notes/${id}`);
+        currentId = id;
+        $('#title').value = meta.Title || '';
+        $('#tags').value = meta.Tags || '';
+        $('#content').value = content.replace(/^\n/, '');
+      } catch (e) { alert('Failed to open'); }
+    }
+
+    async function saveNote() {
+      const title = $('#title').value; const tags = $('#tags').value; const content = $('#content').value;
+      if (!currentId) {
+        try { const r = await api('/api/notes', { method: 'POST', body: JSON.stringify({ title, tags, content }) }); currentId = r.id; loadNotes(); } catch { alert('Create failed'); }
+      } else {
+        try { await api(`/api/notes/${currentId}`, { method: 'PUT', body: JSON.stringify({ title, tags, content }) }); loadNotes(); } catch { alert('Save failed'); }
+      }
+    }
+
+    async function newNote() { currentId = null; $('#title').value=''; $('#tags').value=''; $('#content').value=''; }
+
+    async function deleteNote() {
+      if (!currentId) return;
+      if (!confirm('Delete note?')) return;
+      try { await api(`/api/notes/${currentId}`, { method: 'DELETE' }); newNote(); loadNotes(); } catch { alert('Delete failed'); }
+    }
+
+    $('#btnLogin').onclick = login;
+    $('#btnSetup').onclick = setup;
+    $('#btnCheck').onclick = check;
+    $('#btnRefresh').onclick = loadNotes;
+    $('#btnNew').onclick = newNote;
+    $('#btnSave').onclick = saveNote;
+    $('#btnDelete').onclick = deleteNote;
+    $('#search').oninput = loadNotes;
+
+    loadNotes();
+  </script>
+</body>
+</html>
